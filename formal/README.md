@@ -6,14 +6,16 @@ should come with a change to the model.
 
 | Model | Rust | What TLC proves within the bounds |
 |---|---|---|
-| `epoch/EpochPublish.tla` | `crates/tensor-epoch/src/lib.rs` | publication under `LEASE`, recovery and repair never promote an unpublished root, never roll back a published one, and fail closed on I/O errors |
+| `epoch/EpochPublish.tla` | `crates/tensor-epoch/src/lib.rs` | publication under `LEASE`, no promotion of unpublished roots, no rollback of the last intact root while evidence remains, and recovery fails closed on modeled pointer and journal I/O errors |
 | `recovery/RecoveryFuel.tla` | `crates/tensor-engine/src/control.rs`, `parse/mod.rs`, `parse/recovery/session/driver.rs` | every parse loop iteration is charged, fuel is never overdrawn, refusals are sticky and explained, and every parse ends |
 
 ## Running
 
 `formal/check.sh` runs every model clean and then every deliberate mutant,
-which must violate the property it targets. It exits non-zero on any
-surprise.
+which must violate the property it targets. A control reruns a mutant
+without its target invariant. A filter matching no checks exits 2.
+`formal/test-check.sh` tests filtering, relative paths and the verdict
+logic without a JAR; it does not model-check either protocol.
 
 ```sh
 TLA2TOOLS=/path/to/tla2tools.jar formal/check.sh            # everything
@@ -90,7 +92,13 @@ property: `RefusalSticky`. Liveness under weak fairness: `Terminates`.
 | Mutant | Defect | Caught by |
 |---|---|---|
 | `uncharged_round` | a session round skips its `Work::require` | `IterationsCharged`; with that invariant left out, `Terminates` (a two-state lasso of uncharged rounds) |
+| `flat_round` | a round requests one unit regardless of the number of live heads | `IterationsCharged`; omitting it, every other check including `Terminates` must pass |
 | `overdraw` | `charge_at` spends without checking the remaining fuel | `FuelNeverOverdrawn` |
+
+The ghost `charged` compares the actual increase in `spent` with the work
+owed by the caller on entry to a loop body. Reaching the right program
+counter alone is not evidence of payment. Refusals do not enter a body:
+a partial debit at a failed poll remains legal.
 
 ## Results
 
@@ -111,6 +119,14 @@ property: `RefusalSticky`. Liveness under weak fairness: `Terminates`.
 
 Mutant runs stop at the first violation, so their counts vary a little
 between runs with several workers.
+
+On 2026-12-16, OpenJDK 21 and one worker reproduced the clean RecoveryFuel
+counts (12,538 generated, 5,046 distinct, depth 46). The new `flat_round`
+mutant reached the frontier without a refusal after spending one unit for
+two heads. `IterationsCharged` failed at depth 5. With only that invariant
+removed, all checks passed (9,986 generated, 3,911 distinct, depth 46).
+With the invariant enabled and `MaxUnits = 1`, the mutant is indistinguishable
+from the correct debit and passed (8,612 generated, 3,719 distinct, depth 46).
 
 ## Limits
 
