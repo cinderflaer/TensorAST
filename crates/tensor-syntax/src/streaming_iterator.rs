@@ -876,7 +876,12 @@ impl<I: StreamingIterator> StreamingIterator for Fuse<I> {
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.it.size_hint()
+        if matches!(self.state, FuseState::End) {
+            // A non-fused source may advertise additional items after None.
+            (0, Some(0))
+        } else {
+            self.it.size_hint()
+        }
     }
 
     #[inline]
@@ -1325,5 +1330,40 @@ where
         } else {
             self.it.get_mut()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StreamingIterator;
+
+    #[test]
+    fn fused_size_hint_stays_empty_when_the_source_can_resume() {
+        // One item, then None, then another item. Each run has an exact bound.
+        struct Pulse(Option<u8>);
+
+        impl StreamingIterator for Pulse {
+            type Item = u8;
+
+            fn advance(&mut self) {
+                self.0 = self.0.is_none().then_some(7);
+            }
+
+            fn get(&self) -> Option<&u8> {
+                self.0.as_ref()
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                let remaining = usize::from(self.0.is_none());
+                (remaining, Some(remaining))
+            }
+        }
+
+        let mut items = Pulse(None).fuse().copied();
+        assert_eq!(items.size_hint(), (1, Some(1)));
+        assert_eq!(items.next(), Some(7));
+        assert_eq!(items.next(), None);
+        assert_eq!(items.size_hint(), (0, Some(0)));
+        assert_eq!(items.count(), 0);
     }
 }
