@@ -139,7 +139,9 @@ write_receipts() {
     {
         printf '%s\n' "$receipts_header"
         if [ -f "$receipts" ]; then
-            awk -F '\t' 'NR == FNR { drop[$1] = 1; next } !/^#/ && !($1 in drop)' \
+            # The final prune normally has no obsolete names. NR == FNR
+            # would then consume the entire receipt file as the drop list.
+            awk -F '\t' 'FILENAME == ARGV[1] { drop[$1] = 1; next } !/^#/ && !($1 in drop)' \
                 "$1" "$receipts"
         fi
         cat "$images/receipt.tsv"

@@ -23,6 +23,7 @@ set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$root"
+sh scripts/test_regenerate_receipts.sh
 name=${1:-toml}
 cargo=${CARGO:-cargo}
 
