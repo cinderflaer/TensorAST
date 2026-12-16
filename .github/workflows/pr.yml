@@ -74,8 +74,7 @@ jobs:
         working-directory: crates/tensor-node
         run: |
           npm test
-          npx --yes --package typescript@7.0.2 tsc --strict --noEmit -p tests/types
-          npm pack --dry-run
+          bash tests/packed-consumer.sh
 
   workspace-tests:
     name: Workspace Tests (Linux)
