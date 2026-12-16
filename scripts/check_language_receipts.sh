@@ -11,6 +11,7 @@
 #   image payload changed, receipt kept          refuses: names the raw SHA-256
 #   receipts.tsv removed from src/languages      refuses
 #   TENSORAST_LANG_DIR with <name>.tlang.gz only builds (header check alone)
+#   override dir with a non-UTF-8 receipts.tsv   refuses
 #   TENSORAST_LANG_DIR with <recipe key>.tlang   builds (keyed by construction)
 #
 # The recipe update stands in for scripts/generate-recipes.py, which rewrites
@@ -146,7 +147,11 @@ mv "$work/receipts.saved" "$languages/receipts.tsv"
 cp "$packed" "$work/override/$name.tlang.gz"
 expect "override dir with $name.tlang.gz, no receipts" builds \
     TENSORAST_LANG_DIR="$work/override"
-rm "$work/override/$name.tlang.gz"
+# A present but unreadable receipt is not an absent receipt.
+printf '\377\n' >"$work/override/receipts.tsv"
+needle="receipts.tsv: "
+expect "override dir with invalid UTF-8 receipts" refuses TENSORAST_LANG_DIR="$work/override"
+rm "$work/override/receipts.tsv" "$work/override/$name.tlang.gz"
 
 key=$(awk -F '\t' -v name="$name" '$1 == name && $2 == "key" { print $3 }' "$languages/receipts.tsv")
 cp "$work/raw.tlang" "$work/override/$key.tlang"
