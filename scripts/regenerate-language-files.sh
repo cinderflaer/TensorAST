@@ -36,6 +36,13 @@ cd "$root"
 
 catalog=crates/tensor-syntax/src/facade/catalog.rs
 languages=crates/tensor-syntax/src/languages
+# Verification must not write the checkout, even if a shipped file is missing
+# or regeneration stops partway. Require a fresh staging directory.
+if [ "${1:-}" = "--stage-images" ]; then
+    languages=${2:?--stage-images requires a new output directory}
+    mkdir "$languages"
+    shift 2
+fi
 for path in "$catalog" "$languages"; do
     [ -e "$path" ] || {
         printf 'not the TensorAST checkout (missing %s)\n' "$path" >&2

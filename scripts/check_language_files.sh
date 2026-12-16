@@ -7,15 +7,16 @@
 #
 #   1. records the SHA-256 of each shipped image after `gzip -dc` (the raw
 #      bytes, which are host-independent unlike gzip output),
-#   2. runs `scripts/regenerate-language-files.sh` on every catalog row,
+#   2. regenerates every catalog row into a temporary image directory,
 #   3. compares each recorded digest with the raw SHA-256 column of the new
 #      `target/langfile/manifest.tsv`,
-#   4. restores the shipped `.tlang.gz` files so the checkout is unchanged.
+#   4. discards the staged images without ever replacing the checkout files.
 #
 # Exit 1 names every image that differs; run the regeneration script and
 # commit the result to fix it.
 #
 #   sh scripts/check_language_files.sh
+#   python3 scripts/test_check_language_files.py  # isolated regression checks
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -27,24 +28,27 @@ case "$target" in /*) ;; *) target="$root/$target" ;; esac
 
 sha256() {
     if command -v shasum >/dev/null 2>&1; then
-        shasum -a 256 | cut -d' ' -f1
+        shasum -a 256
     else
-        sha256sum | cut -d' ' -f1
+        sha256sum
     fi
 }
 
-saved=$(mktemp -d)
-trap 'cp "$saved"/*.tlang.gz "$languages"/ 2>/dev/null || true; rm -rf "$saved"' EXIT
-cp "$languages"/*.tlang.gz "$saved"/
-
-shipped="$saved/shipped.tsv"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+shipped="$work/shipped.tsv"
 : >"$shipped"
-for packed in "$saved"/*.tlang.gz; do
+for packed in "$languages"/*.tlang.gz; do
+    [ -f "$packed" ] || { printf 'no shipped language files\n' >&2; exit 1; }
     name=$(basename "$packed" .tlang.gz)
-    printf '%s\t%s\n' "$name" "$(gzip -dc "$packed" | sha256)" >>"$shipped"
+    # A bad trailer can still yield the complete payload. A pipeline would
+    # report the hash program's success and hide gzip's non-zero exit.
+    gzip -dc "$packed" >"$work/raw.tlang" || exit 1
+    digest=$(sha256 <"$work/raw.tlang")
+    printf '%s\t%s\n' "$name" "${digest%% *}" >>"$shipped"
 done
 
-sh scripts/regenerate-language-files.sh
+sh scripts/regenerate-language-files.sh --stage-images "$work/images"
 
 manifest="$target/langfile/manifest.tsv"
 [ -f "$manifest" ] || {
